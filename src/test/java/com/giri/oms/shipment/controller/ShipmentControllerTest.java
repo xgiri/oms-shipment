@@ -1,5 +1,7 @@
 package com.giri.oms.shipment.controller;
 
+import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerAutoConfiguration;
+import org.springframework.boot.security.oauth2.server.resource.autoconfigure.web.OAuth2ResourceServerWebSecurityAutoConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 import com.giri.oms.common.dto.PagedResponse;
 import com.giri.oms.orderclient.exception.OrderNotFoundException;
@@ -44,7 +46,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * business logic.
  */
 @Import(ClockConfig.class) // ClockConfig isn't auto-detected by the @WebMvcTest slice scan; GlobalExceptionHandler needs a Clock bean
-@WebMvcTest(ShipmentController.class)
+@WebMvcTest(controllers = ShipmentController.class,
+        excludeAutoConfiguration = {OAuth2ResourceServerAutoConfiguration.class, OAuth2ResourceServerWebSecurityAutoConfiguration.class})
 @AutoConfigureMockMvc(addFilters = false) // security is tested separately (see SecurityIntegrationTest) - this slice only exercises controller/validation/exception-handling logic
 class ShipmentControllerTest {
 
