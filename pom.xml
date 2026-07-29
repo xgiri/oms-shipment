@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+		 xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>4.1.0</version>
+		<relativePath/>
+	</parent>
+	<groupId>com.giri</groupId>
+	<artifactId>shipment-service</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<url/>
+
+	<!--
+	    Extracting Shipment out of oms-main (see the microservices-prep plan,
+	    Phase 4) — same standalone-repo/deployable/database shape as
+	    product-service and customer-service, which this pom is modeled on
+	    directly. NOT a module of oms-main's reactor; a standalone project
+	    sharing package names (com.giri.oms.*) with the code it was extracted
+	    from.
+
+	    Deliberately excluded relative to oms-main's pom, and why (same
+	    reasoning as product-service/customer-service's poms for every item
+	    shared with those services):
+	      - spring-boot-starter-security's custom JWT issuing stack — this
+	        service only ever VERIFIES a token (see security.SecurityConfig);
+	        covered by spring-boot-starter-oauth2-resource-server below instead.
+	      - Redisson + Bucket4j — neither concern exists in this service.
+	      - spring-cloud-starter-vault-config — omitted for Stage 1 simplicity,
+	        same as product-service/customer-service. Revisit before uat/prod.
+	      - spring-modulith-* — no other module's code on this classpath at all.
+
+	    Same as customer-service: no spring-boot-starter-data-redis /
+	    spring-boot-starter-cache. ShipmentServiceImpl was never annotated
+	    with @Cacheable the way ProductServiceImpl is — no existing caching
+	    behavior to carry over.
+
+	    One difference from BOTH product-service and customer-service: this
+	    is the first of the three extracted services that is also a Kafka
+	    CONSUMER, not just a producer — it still needs OrderConfirmedEvent
+	    (see messaging.event.OrderConfirmedEvent and
+	    shipment.consumer.OrderConfirmedShipmentConsumer) to auto-create
+	    shipments, exactly as it did inside oms-main. And unlike Product/
+	    Customer, Shipment calls OUT to another module synchronously
+	    (OrderService.getOrderById, an existence check) — see
+	    orderclient.service.OrderClient, which is why this pom (uniquely
+	    among the three) also carries resilience4j, mirroring oms-main's own
+	    ProductClient/CustomerClient resilience posture but in the opposite
+	    direction: this service calling back into the still-monolithic order
+	    module, rather than the monolith calling out to an already-extracted
+	    service.
+	-->
+	<properties>
+		<java.version>21</java.version>
+		<org.mapstruct.version>1.6.3</org.mapstruct.version>
+		<testcontainers.version>2.0.5</testcontainers.version>
+		<!-- NOTE: resilience4j-spring-boot3's artifact name is a historical
+		     holdover from the Boot 3 era but still targets plain Spring Boot
+		     autoconfiguration — verify this version's compatibility against
+		     Spring Boot 4.1.0 before building, same caution as in oms-main's pom. -->
+		<resilience4j.version>2.3.0</resilience4j.version>
+	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>org.testcontainers</groupId>
+				<artifactId>testcontainers-bom</artifactId>
+				<version>${testcontainers.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
+	<dependencies>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-jpa</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-webmvc</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security</artifactId>
+		</dependency>
+		<!-- Stateless JWT verification against the monolith's JWKS endpoint — see
+		     security.SecurityConfig. No corresponding "issue a token" dependency;
+		     that stays entirely in oms-main. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-registry-prometheus</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+
+		<!-- Unlike product-service/customer-service, nothing calls INTO this
+		     service with a traceparent header today (oms-main has no
+		     ShipmentClient — the only synchronous relationship is the
+		     reverse: this service's own OrderClient calling OUT to oms-main,
+		     see OrderClientConfig's javadoc for why that outbound call
+		     continues the trace). Added anyway so every inbound HTTP request
+		     (from a frontend/BFF) gets its own server span in the same Tempo
+		     instance, and so this service's own outbound OrderClient calls
+		     show up connected to whatever trace it's currently part of. -->
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-tracing-bridge-otel</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-opentelemetry</artifactId>
+		</dependency>
+
+		<!-- Backs OrderClient's timeout/circuit-breaker/retry policy (see
+		     orderclient.config.OrderClientConfig and application.properties'
+		     resilience4j.* block) — same resilience posture oms-main's own
+		     ProductClient/CustomerClient use: fail closed, no fallback, short
+		     timeout, retry only on timeout/5xx (never on 404). -->
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-spring-boot3</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-kafka</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.kafka</groupId>
+			<artifactId>spring-kafka</artifactId>
+		</dependency>
+
+		<dependency>
+			<groupId>org.springdoc</groupId>
+			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+			<version>3.0.3</version>
+		</dependency>
+		<dependency>
+			<groupId>org.mapstruct</groupId>
+			<artifactId>mapstruct</artifactId>
+			<version>${org.mapstruct.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-database-postgresql</artifactId>
+		</dependency>
+
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.projectlombok</groupId>
+			<artifactId>lombok</artifactId>
+			<optional>true</optional>
+		</dependency>
+
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-test-autoconfigure</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-testcontainers</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-postgresql</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers-kafka</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.kafka</groupId>
+			<artifactId>spring-kafka-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-data-jpa-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-validation-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-webmvc-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.mockito</groupId>
+			<artifactId>mockito-core</artifactId>
+			<scope>test</scope>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.springframework.boot</groupId>
+				<artifactId>spring-boot-maven-plugin</artifactId>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-compiler-plugin</artifactId>
+				<configuration>
+					<annotationProcessorPaths>
+						<path>
+							<groupId>org.projectlombok</groupId>
+							<artifactId>lombok</artifactId>
+						</path>
+						<path>
+							<groupId>org.mapstruct</groupId>
+							<artifactId>mapstruct-processor</artifactId>
+							<version>${org.mapstruct.version}</version>
+						</path>
+					</annotationProcessorPaths>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+</project>

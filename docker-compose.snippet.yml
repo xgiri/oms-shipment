@@ -1,0 +1,58 @@
+# Not a full docker-compose.yml — same pattern as product-service's snippet.
+# Fold the `customer-db` and `customer-service` blocks below into oms-main's
+# existing docker-compose.yml (alongside product-service's own blocks, if
+# both are running), then run `docker compose up customer-service` from
+# there.
+#
+# Ports deliberately don't collide with product-service's:
+#   product-db      host 5433  |  customer-db      host 5434
+#   product-service host 8082/8091  |  customer-service host 8083/8092
+
+  customer-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: customer_service
+      POSTGRES_USER: ${CUSTOMER_DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${CUSTOMER_DB_PASSWORD:-postgres}
+    ports:
+      - "5434:5432"
+    volumes:
+      - customer-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${CUSTOMER_DB_USERNAME:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  customer-service:
+    build:
+      context: . # relative to wherever this snippet actually lives once folded in — adjust the path to customer-service's own repo checkout
+      args:
+        GIT_SHA: ${GIT_SHA:-unknown}
+        APP_VERSION: ${APP_VERSION:-unknown}
+    depends_on:
+      customer-db:
+        condition: service_healthy
+      kafka: # oms-main's existing kafka service
+        condition: service_started
+    environment:
+      DB_HOST: customer-db
+      DB_PORT: 5432
+      DB_NAME: customer_service
+      DB_USERNAME: ${CUSTOMER_DB_USERNAME:-postgres}
+      DB_PASSWORD: ${CUSTOMER_DB_PASSWORD:-postgres}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092 # oms-main's internal kafka listener — adjust to match its actual service/port name
+      AUTH_SERVICE_JWKS_URI: http://app:8080/.well-known/jwks.json # oms-main's own service name inside the compose network — adjust if it differs
+      OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces # oms-main's existing tempo service — ported from product-service's Stage 2 retrofit, see application.properties
+    ports:
+      - "8083:8080"
+      - "8092:8081" # management/actuator port
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8081/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 45s
+      retries: 5
+
+volumes:
+  customer-db-data:
