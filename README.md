@@ -1,116 +1,179 @@
-# customer-service
+# shipment-service
 
-Stage 1 of extracting **Customer** out of `oms-main` — see the microservices-prep
-plan, Phase 4. Customer follows the same playbook Product's extraction (`product-service`)
-already proved out, with a few decisions that had no direct Product precedent (see below).
+Manages the shipment lifecycle for orders in the OMS: creating a shipment for
+an order, tracking it through carrier hand-off and delivery, and recording
+carrier/tracking-number details along the way. Shipments are created either
+automatically (as soon as an order is confirmed) or manually via the REST
+API, and every status change publishes a domain event other services can
+react to.
 
-## What Stage 1 is
+Extracted out of `oms-main` as part of the microservices-prep plan (Phase 4)
+— see [Extraction context](#extraction-context) below for how this repo
+relates to `oms-main`, `product-service`, and `customer-service`.
 
-A self-contained, runnable Spring Boot application — own database, own Kafka
-producer, own JWT verification. No network calls in or out of the monolith yet.
-Boots, owns its data, and publishes its own events correctly on its own.
+## What it does
 
-**Not in Stage 1** (unchanged from the plan): no `CustomerClient`/HTTP contract
-(Stage 2), no data migration or cutover (Stage 3), no changes to
-`OrderServiceImpl` in the monolith (Stage 4). `oms-main`'s `customer` package
-is untouched and still running — nothing removed yet (Stage 5).
+- **Owns the `Shipment` entity**: order it belongs to, carrier, status,
+  tracking number, and the timestamps a shipment picks up along the way
+  (`shippedAt`, `deliveredAt`).
+- **Enforces the shipment lifecycle.** A shipment starts `PENDING` and can
+  only move forward along one path:
+  `PENDING → SHIPPED → IN_TRANSIT → DELIVERED`, with `RETURNED` reachable
+  from either `SHIPPED` or `IN_TRANSIT`. `DELIVERED` and `RETURNED` are
+  terminal. Any other transition is rejected with a 409
+  (`ILLEGAL_SHIPMENT_STATE`). `shippedAt`/`deliveredAt` are stamped
+  automatically the first time a shipment reaches `SHIPPED`/`DELIVERED`.
+- **Creates shipments two ways:**
+  - **Automatically**, the moment an order is confirmed — `OrderConfirmedShipmentConsumer`
+    listens for `OrderConfirmed` events and hands off to
+    `ShipmentAutoCreationServiceImpl`, which trusts the event (if it was
+    published, the order demonstrably exists) rather than re-validating
+    synchronously.
+  - **Manually**, via `POST /shipments` — this path doesn't have an event to
+    trust, so it validates the order exists first by calling out to oms-main's
+    order endpoint (`OrderClient`); an unknown `orderId` returns a 404.
+- **Publishes its own domain events** (`ShipmentCreated`, `ShipmentShipped`,
+  `ShipmentInTransit`, `ShipmentDelivered`, `ShipmentReturned`) via a
+  transactional outbox, so other services can react to shipment state changes
+  without polling this one.
+- **Supports carriers** UPS, FedEx, USPS, DHL, or Other.
 
-## Decisions made here without direct Product precedent
+## API
 
-Product's Stage 1 could lean entirely on Phase 1 prep work already done in the
-monolith (domain events, an outbox, soft-delete). That prep was never done for
-Customer, so Stage 1 here had to make a few calls rather than just "carry over
-as-is." Flagging them explicitly rather than letting them pass silently:
+All endpoints are under `/api/v1`. Interactive docs at `/docs` (springdoc/Swagger UI).
 
-1. **Customer domain events are new, not carried over.** `oms-main` never had
-   `CustomerCreated/Updated/Deleted` events or an outbox for Customer. This
-   service defines them fresh (`messaging/event/Customer*Event.java`,
-   `CustomerEventFactory`) and publishes to a **new** Kafka topic,
-   `oms.customer.events`. Unlike `oms.product.events`, there is no existing
-   monolith consumer analogous to `ProductEventInventoryConsumer` listening on
-   it — publishing starts from zero. If any part of the monolith should
-   eventually consume Customer events, that consumer doesn't exist yet and
-   isn't scoped here.
+| Method | Path | Description | Auth |
+|---|---|---|---|
+| `POST` | `/shipments` | Create a shipment for an existing order. Starts `PENDING`. | authenticated |
+| `GET` | `/shipments/{id}` | Fetch a shipment by ID. | authenticated |
+| `GET` | `/shipments` | List shipments, paginated. `sortBy` is allow-listed (`id`, `status`, `carrier`, `shippedAt`, `deliveredAt`, `createdAt`, `updatedAt`); anything else is a 400. | authenticated |
+| `PATCH` | `/shipments/{id}/status` | Transition status; optional `trackingNumber` recorded alongside the move. | authenticated |
+| `DELETE` | `/shipments/{id}` | Delete a shipment. Only allowed while `PENDING` or `RETURNED` — in-flight/delivered shipments are kept for the audit trail. | `ADMIN` |
+| `GET` | `/shipments/search` | Filter by `orderId`/`status`/`carrier` (all optional, exact match). JPQL implementation. | authenticated |
+| `GET` | `/shipments/search/advanced` | Same filters, implemented with `JpaSpecificationExecutor` instead — kept alongside `/search` for comparison. | authenticated |
 
-2. **`deleteCustomer` stays a hard delete.** `oms-main`'s `CustomerServiceImpl.deleteCustomer`
-   does an actual `DELETE`, not a status flip — carried over as-is per the
-   "carry over domain code as-is" instruction, rather than converting it to
-   the soft-delete pattern Product uses (Product got that conversion in Phase 1,
-   ahead of its own extraction; Customer didn't). Worth a decision before
-   Stage 3 (data cutover): a hard-deleted customer disappears entirely, which
-   has different implications for e.g. historical order lookups than a
-   discontinued product does. `CustomerDeletedEvent` is still published on
-   delete and is naturally non-repeatable (a second delete on the same id
-   404s via `CustomerNotFoundException` before the event would ever be
-   enqueued again), but nothing here backfills a "deleted customer" read
-   model anywhere.
+Auth is JWT bearer-token verification only (no issuing) — see
+[Security](#security) below.
 
-3. **No caching.** `oms-main`'s `CustomerServiceImpl` was never annotated with
-   `@Cacheable`/`@CacheEvict` the way `ProductServiceImpl` is — there's no
-   existing caching behavior to carry over. This service ships without Redis
-   or Spring Cache entirely (see `pom.xml`), rather than adding a cache that
-   didn't exist in the monolith. Revisit if `getCustomerById` read volume ever
-   calls for one.
+## Architecture
 
-Everything else — entity shape, DTOs, mapper, controller, repository queries
-(including the Postgres full-text search), validation, pagination/sorting,
-error codes (`ECU100`, `ECU101` unchanged) — is a direct carry-over from
-`oms-main`'s `customer` package, with the `oms_customer.` schema qualifier
-dropped since this service now owns its database outright (same reasoning as
-`product-service`'s `Product` entity/repository).
+- **REST API** (`shipment.controller/service/repository`) — standard
+  Spring MVC + Spring Data JPA stack over its own Postgres database
+  (`shipment_service`, Flyway-managed).
+- **Kafka consumer** (`OrderConfirmedShipmentConsumer`) — its own consumer
+  group (`oms-shipment-service`) on `oms.order.events`, driving automatic
+  shipment creation.
+- **Kafka producer** (`OutboxPublisher` + `ShipmentEventFactory`) — publishes
+  to `oms.shipment.events` via a transactional outbox, so an event is never
+  lost or double-published relative to the DB write that triggered it.
+- **Outbound HTTP client** (`OrderClient`) — calls back into oms-main's order
+  endpoint to validate an order exists before a manual shipment creation.
+  Guarded by resilience4j: retries only on timeout/5xx (2 attempts, 200ms
+  apart, never on a 404 `OrderNotFoundException` — that's a genuine
+  rejection, not a transient failure), and a circuit breaker that opens at a
+  50% failure rate over the last 10 calls (10s open, 3 trial calls to close).
+- **Web/worker split**: the REST API, `OutboxPublisher`, and
+  `OrderConfirmedShipmentConsumer` are independently gated by
+  `app.process.role`, so a deployment can run API-only (`web`) and
+  worker-only (`worker`) instances, or both in one process (the default,
+  when the property is unset).
 
-## Action items completed
+## Security
 
-- New Spring Boot project skeleton (own `pom.xml`, own `application.properties`)
-- Customer domain code carried over: entity, `CustomerStatus`, repository
-  (full-text search intact, unqualified), service/impl, controller, mapper,
-  exceptions
-- Own outbox: `OutboxEvent`, `OutboxEventRepository`, `OutboxPublisher`,
-  `OutboxService`, plus the new `CustomerEventFactory`
-- Own Flyway history: fresh `V1__create_customers_table.sql` (seeded from the
-  current shape of `oms_customer.customers`, `version` included from the
-  start) + `V2__create_outbox_events_table.sql`
-- Kafka producer config for the new `oms.customer.events` topic
-- `Dockerfile` + `docker-compose.snippet.yml` so it's runnable standalone
-- Tests carried over and adapted: `CustomerServiceImplTest`,
-  `CustomerRepositoryTest`, `CustomerControllerTest`
+JWT *verification* only — no signing/issuing here (`spring-boot-starter-oauth2-resource-server`).
+Tokens are checked against oms-main's JWKS endpoint
+(`spring.security.oauth2.resourceserver.jwt.jwk-set-uri`). Outbound calls to
+oms-main via `OrderClient` forward the inbound request's own
+already-verified `Authorization` header unchanged (`AuthHeaderForwardingInterceptor`)
+rather than using a separate service-identity credential — this only works
+on a thread handling an inbound servlet request, which is true of the one
+call site that exists today (`ShipmentServiceImpl.createShipment`).
+
+## Error codes
+
+| Code | Meaning | HTTP status |
+|---|---|---|
+| `ESH100` | Shipment not found | 404 |
+| `ESH101` | Illegal shipment status transition | 409 |
+| `EOR100` | Referenced order not found | 404 |
+| `EOR500` | Order service (oms-main) unreachable/unavailable | 503 |
+
+`ESH100`/`ESH101`/`EOR100` are unchanged from oms-main; `EOR500` is new,
+covering `OrderClient` failures the circuit breaker or timeout surface as
+something other than a clean 404.
 
 ## Running locally
 
-Fold `docker-compose.snippet.yml`'s `customer-db` / `customer-service` blocks
+Fold `docker-compose.snippet.yml`'s `shipment-db` / `shipment-service` blocks
 into `oms-main`'s existing `docker-compose.yml`, then:
 
 ```
-docker compose up customer-db customer-service
+docker compose up shipment-db shipment-service
 ```
 
-Ports: app `8083`, actuator/management `8092`, Postgres `5434` — chosen to
-not collide with `product-service`'s `8082`/`8091`/`5433`.
+Ports: app `8084`, actuator/management `8094`, Postgres `5435` — chosen to
+not collide with `product-service`'s `8082`/`8091`/`5433` or
+`customer-service`'s `8083`/`8092`/`5434`.
 
 ## Distributed tracing
 
-Ported from `product-service`'s own Stage 2 retrofit — see that repo's README
-for the original writeup. `pom.xml` and `application.properties` were updated
-the same way: `micrometer-tracing-bridge-otel` + `spring-boot-starter-opentelemetry`,
-`traceId`/`spanId` added to the console log pattern, and
-`management.otlp.tracing.endpoint` pointed at oms-main's Tempo instance
-(`OTLP_TRACING_ENDPOINT` in the compose snippet).
+`micrometer-tracing-bridge-otel` + `spring-boot-starter-opentelemetry`,
+`traceId`/`spanId` in the console log pattern, spans exported to oms-main's
+Tempo instance (`OTLP_TRACING_ENDPOINT`/`management.opentelemetry.tracing.export.otlp.endpoint`).
 
-One difference from product-service: there is no `CustomerClient` in
-`oms-main` yet (Customer's own Stage 2 hasn't happened), so unlike
-product-service — which started continuing a real trace from
-`ProductClientConfig`'s `traceparent` header the moment it was retrofitted —
-this service has nothing upstream to link to today. It's wired up
-proactively so every inbound request already gets its own server span in the
-same Tempo instance, and the moment a `CustomerClient` exists and calls in
-with a `traceparent` header, this service will start joining that trace
-automatically — no further changes needed here.
+`OrderClient`'s outbound calls to oms-main carry the current `traceparent`,
+so a manual shipment creation shows up as one connected trace spanning both
+services. There's nothing calling *into* this service with a `traceparent`
+yet (no `ShipmentClient` in oms-main), so inbound requests still start a
+fresh trace here.
 
-**Same known gap as product-service, inherited rather than newly introduced:**
-this service's own outbox (`OutboxEvent`/`OutboxPublisher`) doesn't carry
-trace context either — no `trace_id`/`span_id` columns, no
-`OutboxTraceLinking` equivalent (see `oms-main`'s `V21__add_trace_context_to_outbox_events.sql`
-and that class's Javadoc for why the outbox pattern needs it). A
-`CustomerCreated`/`Updated`/`Deleted` event published from here won't carry a
-span link back to the request that caused it. Same fix, same scope,
-presumably worth doing for both services together whenever it happens.
+**Known gap, shared with product-service/customer-service:** this service's
+own outbox (`OutboxEvent`/`OutboxPublisher`) doesn't carry trace context —
+no `trace_id`/`span_id` columns, no `OutboxTraceLinking` equivalent (see
+oms-main's `V21__add_trace_context_to_outbox_events.sql` and that class's
+Javadoc for why the outbox pattern needs it). A `ShipmentCreated`/`Shipped`/
+etc. event published from here won't carry a span link back to whatever
+caused it — neither the manual REST path nor the Kafka auto-creation path.
+
+## Extraction context
+
+This is the third of `oms-main`'s modules extracted this way, and the
+furthest along:
+
+- Product's and Customer's own extractions stopped at "self-contained,
+  runnable service, no HTTP client yet" for their first stage — any client
+  call was added later, if at all.
+- Shipment's extraction shipped its HTTP client (`OrderClient`, Stage 2) from
+  the start, since a manual shipment creation genuinely needs to confirm the
+  order exists and there's no local `Order` table to check against anymore.
+- `oms-main`'s side of the cutover has already happened too: the data
+  migration (see `docs/stage3-data-cutover-runbook-shipment.md` in
+  `oms-main`) and the removal of the monolith's own `shipment` package and
+  `oms_shipment` schema (`V22__drop_oms_shipment_schema.sql`).
+
+Everything domain-specific — entity shape, status/carrier enums, the
+transition rules, DTOs, mapper, both search implementations, pagination/
+sorting, `ESH100`/`ESH101`/`EOR100` — is a direct carry-over from oms-main's
+`shipment` package. `EOR500` and the whole `OrderClient`/resilience4j/
+`AuthHeaderForwardingInterceptor` stack are new to this extraction, since
+oms-main's in-process `OrderService` call became an out-of-process HTTP call.
+
+### Action items completed
+
+- New Spring Boot project skeleton (own `pom.xml`, own `application.properties`)
+- Shipment domain code carried over: entity, `ShipmentStatus`,
+  `ShippingCarrier`, repository, specification, service/impl, controller,
+  mapper, exceptions, status-transition validation
+- `ShipmentAutoCreationServiceImpl` + `OrderConfirmedShipmentConsumer` for the
+  Kafka-driven auto-creation path
+- `OrderClient` + `OrderClientConfig` + `AuthHeaderForwardingInterceptor` for
+  the manual-creation validation path, with resilience4j retry/circuit-breaker
+- Own outbox: `OutboxEvent`, `OutboxEventRepository`, `OutboxPublisher`,
+  `OutboxService`, plus `ShipmentEventFactory`
+- Own Flyway history: `V1__create_shipments_table.sql` +
+  `V2__create_outbox_events_table.sql`
+- Kafka producer config for `oms.shipment.events` and consumer config for
+  `oms.order.events`
+- `Dockerfile` + `docker-compose.snippet.yml` so it's runnable standalone
+- Tests carried over and adapted: `ShipmentAutoCreationServiceImplTest`,
+  `ShipmentRepositoryTest`, `ShipmentControllerTest`
