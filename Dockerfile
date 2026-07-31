@@ -23,8 +23,8 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
-RUN groupadd --system customerservice && useradd --system --gid customerservice customerservice
-USER customerservice
+RUN groupadd --system shipmentservice && useradd --system --gid shipmentservice shipmentservice
+USER shipmentservice
 
 COPY --from=build /build/target/*.jar app.jar
 
