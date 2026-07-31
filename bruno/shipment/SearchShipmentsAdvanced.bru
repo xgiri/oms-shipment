@@ -1,0 +1,25 @@
+meta {
+  name: SearchShipmentsAdvanced
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/v1/shipments/search/advanced?orderId=1&status=PENDING&carrier=UPS&page=0&size=10&sort=id,desc
+  body: none
+  auth: inherit
+}
+
+params:query {
+  orderId: 1
+  status: PENDING
+  carrier: UPS
+  page: 0
+  size: 10
+  sort: id,desc
+}
+
+docs {
+  Same filters/behavior as SearchShipments, implemented with
+  JpaSpecificationExecutor instead of a hand-written JPQL query.
+}

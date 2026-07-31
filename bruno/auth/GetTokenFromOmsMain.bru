@@ -1,0 +1,41 @@
+meta {
+  name: GetTokenFromOmsMain
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{authBaseUrl}}/api/v1/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "username": "admin",
+    "password": "Admin@123"
+  }
+}
+
+script:post-response {
+  if (res.body && res.body.accessToken) {
+    console.log("🚀 Script executed successfully!");
+    bru.setEnvVar("token", res.body.accessToken);
+    console.log("Token: " + bru.getEnvVar("token"));
+  }
+}
+
+docs {
+  shipment-service only VERIFIES JWTs (spring.security.oauth2.resourceserver.jwt.jwk-set-uri
+  points at oms-main's JWKS endpoint) — it has no login endpoint of its own,
+  so a token has to come from oms-main first. This hits oms-main's
+  /api/v1/auth/login directly (authBaseUrl, not baseUrl) and stores the
+  returned token in the `token` environment variable, which every request in
+  the shipment folder below sends automatically as its Bearer token.
+
+  Default credentials are oms-main's bootstrapped admin account (see that
+  repo's application.properties: app.security.default-admin-username /
+  app.security.default-admin-password) — update this request's body if your
+  local oms-main instance uses different values. oms-main must be running
+  (default localhost:8080) for this request to succeed.
+}

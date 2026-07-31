@@ -1,0 +1,21 @@
+meta {
+  name: GetAllShipments
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/shipments?pageNo=0&sortBy=id
+  body: none
+  auth: inherit
+}
+
+params:query {
+  pageNo: 0
+  sortBy: id
+}
+
+docs {
+  sortBy is allow-listed: id, status, carrier, shippedAt, deliveredAt,
+  createdAt, updatedAt. Anything else returns a 400 (INVALID_SORT_FIELD).
+}

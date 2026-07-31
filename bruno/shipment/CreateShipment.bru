@@ -1,0 +1,24 @@
+meta {
+  name: CreateShipment
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/shipments
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "orderId": 1,
+    "carrier": "UPS"
+  }
+}
+
+docs {
+  Validates orderId exists by calling out to oms-main (OrderClient) before
+  creating — an unknown orderId returns a 404 (EOR100). New shipments always
+  start PENDING.
+}

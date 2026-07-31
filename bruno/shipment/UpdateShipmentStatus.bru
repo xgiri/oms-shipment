@@ -1,0 +1,25 @@
+meta {
+  name: UpdateShipmentStatus
+  type: http
+  seq: 4
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/shipments/1/status
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "status": "SHIPPED",
+    "trackingNumber": "1Z999AA10123456784"
+  }
+}
+
+docs {
+  Allowed transitions: PENDING -> SHIPPED; SHIPPED -> IN_TRANSIT or RETURNED;
+  IN_TRANSIT -> DELIVERED or RETURNED. DELIVERED and RETURNED are terminal —
+  any other transition returns 409 (ILLEGAL_SHIPMENT_STATE). trackingNumber
+  is optional; omitting it leaves any existing tracking number unchanged.
+}

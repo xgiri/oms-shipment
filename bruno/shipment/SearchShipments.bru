@@ -1,0 +1,26 @@
+meta {
+  name: SearchShipments
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/v1/shipments/search?orderId=1&status=PENDING&carrier=UPS&page=0&size=10&sort=id,desc
+  body: none
+  auth: inherit
+}
+
+params:query {
+  orderId: 1
+  status: PENDING
+  carrier: UPS
+  page: 0
+  size: 10
+  sort: id,desc
+}
+
+docs {
+  All filters optional (exact match) — omitting all of them returns every
+  shipment, paginated. JPQL @Query implementation; functionally equivalent
+  to SearchShipmentsAdvanced.
+}

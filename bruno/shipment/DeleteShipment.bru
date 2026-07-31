@@ -1,0 +1,17 @@
+meta {
+  name: DeleteShipment
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/shipments/1
+  body: none
+  auth: inherit
+}
+
+docs {
+  Requires ADMIN role. Only allowed while the shipment is PENDING or
+  RETURNED — in-flight or delivered shipments are kept for the audit trail
+  instead (409 ILLEGAL_SHIPMENT_STATE otherwise).
+}
