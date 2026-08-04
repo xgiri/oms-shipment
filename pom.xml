@@ -241,6 +241,18 @@
 			<artifactId>mockito-core</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- Backs OrderClientContractTest — a real HTTP server standing in for
+		     oms-main's order endpoint, so the contract test exercises OrderClientImpl's
+		     actual RestClient/resilience4j wiring end to end (real timeouts, real
+		     retry/circuit-breaker behavior, real HTTP status handling), not just
+		     "was this method called". Same dependency oms-main's own pom carries
+		     for its ProductClient/CustomerClient equivalents. -->
+		<dependency>
+			<groupId>org.wiremock</groupId>
+			<artifactId>wiremock-standalone</artifactId>
+			<version>3.9.2</version>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<build>
