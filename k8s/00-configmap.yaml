@@ -1,0 +1,51 @@
+# Non-secret config shared by both the web and worker Deployments. Mirrors
+# oms-main's k8s/00-configmap.yaml exactly in spirit — see that file for the
+# fuller explanation of the pattern; this one only calls out what's
+# different for shipment-service specifically.
+#
+# No JWT_EXPIRATION_MS / DEFAULT_ADMIN_USERNAME / CORS_ALLOWED_ORIGINS here —
+# this service never issues a token or serves a login endpoint (see
+# security.SecurityConfig), and it's only ever called in-cluster by
+# oms-gateway, never directly by a browser, so it has no CORS concern of its
+# own to configure.
+#
+# Unlike oms-main, this service doesn't resolve secrets from Vault yet (see
+# 01-secret.example.yaml's note) — DB_USERNAME/DB_PASSWORD are a plain
+# Kubernetes Secret for now, matching how docker-compose.yml already runs it
+# locally. Revisit alongside oms-main's own Vault integration if that
+# matters for this service's real deployment.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shipment-service-config
+  labels:
+    app.kubernetes.io/name: shipment-service
+data:
+  SPRING_PROFILES_ACTIVE: "prod"
+
+  DB_HOST: "shipment-db"    # replace with your managed Postgres host/Service name
+  DB_PORT: "5432"
+  DB_NAME: "shipment_service"
+
+  KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
+  KAFKA_CONSUMER_GROUP: "oms-shipment-service"
+
+  # Every auto-created shipment's default carrier — see
+  # ShipmentAutoCreationServiceImpl. Unchanged from the value oms-main used
+  # before this module was extracted.
+  SHIPMENT_DEFAULT_CARRIER: "OTHER"
+
+  # In-cluster address for oms-main's order endpoint (OrderClient) and JWKS
+  # endpoint (JWT verification) — replace "oms-web" with whatever Service
+  # name/namespace oms-main is actually reachable at in your cluster if it
+  # differs from oms-main's own k8s/03-service-web.yaml default.
+  ORDER_SERVICE_BASE_URL: "http://oms-web:8080/api/v1"
+  AUTH_SERVICE_JWKS_URI: "http://oms-web:8080/.well-known/jwks.json"
+  ORDER_CLIENT_CONNECT_TIMEOUT_MS: "300"
+  ORDER_CLIENT_READ_TIMEOUT_MS: "800"
+
+  # Same OTLP collector oms-main exports to, so traces from both land in one
+  # place — see OrderClientConfig's Javadoc on why that matters for this
+  # service's outbound calls specifically.
+  OTLP_TRACING_ENDPOINT: "http://tempo:4318/v1/traces"
+  TRACING_SAMPLING_PROBABILITY: "0.1"

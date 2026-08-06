@@ -115,6 +115,38 @@ Ports: app `8084`, actuator/management `8094`, Postgres `5435` — chosen to
 not collide with `product-service`'s `8082`/`8091`/`5433` or
 `customer-service`'s `8083`/`8092`/`5434`.
 
+As of Stage 7 (Phase 4 of the microservices-prep plan), this is already
+folded into `oms-main`'s own `docker-compose.yml` (its `shipment-db` /
+`shipment-service` blocks) — the snippet above is what to copy if you're
+setting up a fresh checkout of `oms-main` that doesn't have it yet, not a
+step you need to repeat if you already have an up-to-date `oms-main`.
+
+## Deployment (Kubernetes)
+
+`k8s/` mirrors `oms-main`'s own `k8s/` directory: the same web/worker
+`Deployment` split (`APP_PROCESS_ROLE`), a `Service` + HPA for web, a KEDA
+`ScaledObject` for worker (Kafka consumer lag on `oms-shipment-service` +
+this service's own outbox depth), and a `PodDisruptionBudget` for both. See
+`k8s/README.md` for the full file list and how to apply it.
+
+Two things worth knowing before treating it as done:
+
+- **No Vault integration yet** — `DB_USERNAME`/`DB_PASSWORD` are a plain
+  Kubernetes `Secret` (see `k8s/01-secret.example.yaml`), unlike `oms-main`'s
+  own manifests, which resolve those from Vault. Revisit alongside
+  `oms-main`'s Vault setup if this service's real deployment needs it.
+- **No Ingress at all** — this service was never externally reachable in
+  the first place (`oms-gateway` is the only caller, routing here
+  in-cluster), so there's nothing superseded to keep around the way
+  `oms-main`'s own (commented-out) `04-ingress.yaml` is.
+
+Metrics/dashboards are NOT provisioned separately — this service is scraped
+into `oms-main`'s existing shared Prometheus/Grafana stack (see
+`k8s/README.md`'s "Metrics — shared dashboard, not a separate one" section).
+The **OMS Overview** Grafana dashboard in `oms-main` now has a "Shipment
+Service" row (HTTP latency, outbox depth) alongside the original web/worker
+panels.
+
 ## Distributed tracing
 
 `micrometer-tracing-bridge-otel` + `spring-boot-starter-opentelemetry`,
@@ -174,6 +206,17 @@ oms-main's in-process `OrderService` call became an out-of-process HTTP call.
   `V2__create_outbox_events_table.sql`
 - Kafka producer config for `oms.shipment.events` and consumer config for
   `oms.order.events`
-- `Dockerfile` + `docker-compose.snippet.yml` so it's runnable standalone
+- `Dockerfile` + `docker-compose.snippet.yml` so it's runnable standalone,
+  now folded into `oms-main`'s own `docker-compose.yml` too (Stage 7)
+- `k8s/` — full web/worker Deployment split, Service, HPA, KEDA
+  ScaledObject, PodDisruptionBudget, ServiceAccount (Stage 7); scraped into
+  `oms-main`'s shared Prometheus/Grafana rather than provisioning a
+  separate monitoring stack
 - Tests carried over and adapted: `ShipmentAutoCreationServiceImplTest`,
   `ShipmentRepositoryTest`, `ShipmentControllerTest`
+- Tests added fresh (Stage 6, none of these existed even pre-extraction):
+  `ShipmentServiceImplTest` (core service logic — every status transition,
+  create/delete/search), `OrderClientContractTest` (WireMock-backed —
+  confirms `OrderClient` actually speaks oms-main's real HTTP contract),
+  `OrderClientResilienceTest` (WireMock-backed — retry, timeout, and
+  circuit-breaker behavior under real failure conditions)

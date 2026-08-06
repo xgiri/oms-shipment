@@ -1,0 +1,32 @@
+# CPU-based HPA — same rationale as oms-main's own k8s/05-hpa-web.yaml:
+# works out of the box with just metrics-server. Request-rate-based scaling
+# is available as an upgrade path here too (this service also exposes
+# /actuator/prometheus with the same percentile-histogram config), but isn't
+# implemented for the same reason oms-main's isn't — it needs a target
+# RPS/latency decision this repo can't make for you.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: shipment-service-web
+  labels:
+    app.kubernetes.io/name: shipment-service
+    app.kubernetes.io/component: web
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: shipment-service-web
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 0

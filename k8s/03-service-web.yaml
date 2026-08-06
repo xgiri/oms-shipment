@@ -1,0 +1,24 @@
+# Only the web Deployment gets a Service — same reasoning as oms-main's own
+# k8s/03-service-web.yaml. Nothing routes HTTP traffic to the worker.
+#
+# No Ingress anywhere in this directory, unlike oms-main's (superseded)
+# 04-ingress.yaml — this service was never reachable from outside the
+# cluster in the first place; oms-gateway is the only caller, routing here
+# in-cluster by this Service's name (see docker-compose.yml's
+# OMS_SHIPMENT_SERVICE_URI for the local-dev equivalent of that routing).
+apiVersion: v1
+kind: Service
+metadata:
+  name: shipment-service-web
+  labels:
+    app.kubernetes.io/name: shipment-service
+    app.kubernetes.io/component: web
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: shipment-service
+    app.kubernetes.io/component: web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

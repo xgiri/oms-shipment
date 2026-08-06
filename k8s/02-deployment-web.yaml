@@ -1,0 +1,102 @@
+# Same image as the worker Deployment — only APP_PROCESS_ROLE differs,
+# mirroring oms-main's own k8s/02-deployment-web.yaml exactly. Unlike
+# oms-main's docker-compose.yml (which runs shipment-service as a single
+# container, no role split — see that file's shipment-service block), this
+# splits web and worker into independently-scalable Deployments, the same
+# production upgrade oms-main's own k8s manifests make over its own
+# docker-compose pairing.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipment-service-web
+  labels:
+    app.kubernetes.io/name: shipment-service
+    app.kubernetes.io/component: web
+spec:
+  # Baseline — 05-hpa-web.yaml takes over from here. Keep in sync with the
+  # HPA's minReplicas, same reasoning as oms-main's own web Deployment.
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shipment-service
+      app.kubernetes.io/component: web
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shipment-service
+        app.kubernetes.io/component: web
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      # Matches spring.lifecycle.timeout-per-shutdown-phase /
+      # spring.task.scheduling.shutdown.await-termination-period (both 30s
+      # in application.properties) with headroom, same reasoning as
+      # oms-main's own Deployments.
+      terminationGracePeriodSeconds: 45
+      serviceAccountName: shipment-service
+      containers:
+        - name: shipment-service
+          # Replace with your real registry/tag, or wire via
+          # `kustomize edit set image` / a CI pipeline step.
+          image: your-registry.example.com/shipment-service:REPLACE_ME
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            # management.server.port — actuator (health/info/prometheus)
+            # lives here, not on 8080. Not referenced by 03-service-web.yaml,
+            # so nothing external ever reaches it — only in-cluster
+            # Prometheus scraping, and the probes below hitting localhost.
+            - name: metrics
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: shipment-service-config
+            - secretRef:
+                name: shipment-service-secrets
+          env:
+            # The one thing that makes this the web role instead of worker —
+            # stops OrderConfirmedShipmentConsumer and OutboxPublisher from
+            # starting; Tomcat/HTTP stays up. Same mechanism as oms-main.
+            - name: APP_PROCESS_ROLE
+              value: "web"
+          startupProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: metrics
+            periodSeconds: 5
+            failureThreshold: 18   # ~90s ceiling for a cold start (Flyway migrations, JVM warmup)
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: metrics
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: metrics
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            # Starting point only — tune from real numbers once running.
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            # Dockerfile already runs as a non-root user — this asserts it
+            # and refuses to schedule if that ever regresses.
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false

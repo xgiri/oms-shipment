@@ -1,0 +1,32 @@
+# Same reasoning as oms-main's own k8s/08-pdb.yaml.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: shipment-service-web
+  labels:
+    app.kubernetes.io/name: shipment-service
+    app.kubernetes.io/component: web
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shipment-service
+      app.kubernetes.io/component: web
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: shipment-service-worker
+  labels:
+    app.kubernetes.io/name: shipment-service
+    app.kubernetes.io/component: worker
+spec:
+  # maxUnavailable rather than minAvailable — same reasoning as oms-main's
+  # own worker PDB: minReplicaCount is only 1 (see
+  # 07-scaledobject-worker.yaml), so a minAvailable-based budget would
+  # defeat the point.
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shipment-service
+      app.kubernetes.io/component: worker

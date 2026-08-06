@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 00-configmap.yaml
+  # 01-secret.example.yaml is intentionally NOT listed here — copy it, fill
+  # in real values, and either apply the copy separately or list your copy
+  # here instead. Never let real secrets ride through this directory as-is.
+  - 12-serviceaccount.yaml
+  - 02-deployment-web.yaml
+  - 03-service-web.yaml
+  # No Ingress here at all — see 03-service-web.yaml's note; unlike
+  # oms-main, this service was never externally reachable in the first
+  # place, so there's no superseded file to keep around either.
+  - 05-hpa-web.yaml
+  - 06-deployment-worker.yaml
+  - 07-scaledobject-worker.yaml   # requires KEDA CRDs installed in-cluster
+  - 08-pdb.yaml
+  # - 09-podmonitor.yaml          # requires Prometheus Operator CRDs — uncomment if you run it
+
+# Convenience for CI: `kustomize edit set image shipment-service=your-registry/shipment-service:$GIT_SHA`
+# rewrites the image on both Deployments in one shot, same tag on both,
+# same guarantee docker-compose.yml gives locally.
+images:
+  - name: your-registry.example.com/shipment-service
+    newName: your-registry.example.com/shipment-service
+    newTag: REPLACE_ME

@@ -1,0 +1,55 @@
+# Requires KEDA installed in the cluster — same as oms-main's own
+# 07-scaledobject-worker.yaml, which this mirrors. Two triggers here instead
+# of oms-main's three: one Kafka consumer group (this service only has the
+# one @KafkaListener, OrderConfirmedShipmentConsumer — unlike oms-main's
+# worker, which has two), plus outbox queue depth.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: shipment-service-outbox-pg-auth
+spec:
+  secretTargetRef:
+    - parameter: connection
+      name: shipment-service-secrets
+      key: OUTBOX_PG_CONNECTION
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: shipment-service-worker
+  labels:
+    app.kubernetes.io/name: shipment-service
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    name: shipment-service-worker
+  # Never scale to zero — same reasoning as oms-main's own worker: someone
+  # has to keep consuming OrderConfirmed events and flushing the outbox.
+  minReplicaCount: 1
+  maxReplicaCount: 8
+  pollingInterval: 15
+  cooldownPeriod: 300
+  triggers:
+    # KAFKA_CONSUMER_GROUP default (see 00-configmap.yaml) —
+    # OrderConfirmedShipmentConsumer, the same consumer group this used to
+    # run under inside oms-main before Stage 5 of the microservices-prep
+    # plan moved it here. Carries over the same lagThreshold oms-main used
+    # for it.
+    - type: kafka
+      metadata:
+        bootstrapServers: kafka:9092
+        consumerGroup: oms-shipment-service
+        topic: oms.order.events
+        lagThreshold: "50"
+        offsetResetPolicy: earliest
+    # Outbox queue depth — this service's own dedicated database, plain
+    # "outbox_events" with no schema qualifier (unlike oms-main's
+    # oms_messaging.outbox_events) since this is a single-purpose database,
+    # not a shared one split into per-module schemas. Same
+    # targetQueryValue/shape as oms-main's own trigger.
+    - type: postgresql
+      metadata:
+        query: "SELECT COUNT(*) FROM outbox_events WHERE status = 'PENDING'"
+        targetQueryValue: "100"
+      authenticationRef:
+        name: shipment-service-outbox-pg-auth

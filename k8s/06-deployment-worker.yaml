@@ -1,0 +1,87 @@
+# Same image, same code as shipment-service-web — only APP_PROCESS_ROLE
+# differs. Runs OrderConfirmedShipmentConsumer (auto-creates a shipment on
+# OrderConfirmed — this is the consumer Stage 5 of the microservices-prep
+# plan moved OUT of oms-main's own worker and into this one) and the outbox
+# poller (publishes ShipmentCreated/Shipped/InTransit/Delivered/Returned).
+# No Service is defined for this Deployment, same reasoning as oms-main's
+# own worker.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shipment-service-worker
+  labels:
+    app.kubernetes.io/name: shipment-service
+    app.kubernetes.io/component: worker
+spec:
+  # KEDA (07-scaledobject-worker.yaml) owns scaling from here once installed.
+  # This is just the floor if KEDA is ever absent/paused — never zero, since
+  # something must always be up to flush the outbox and keep consuming
+  # OrderConfirmed events.
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shipment-service
+      app.kubernetes.io/component: worker
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shipment-service
+        app.kubernetes.io/component: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: "/actuator/prometheus"
+    spec:
+      terminationGracePeriodSeconds: 45
+      serviceAccountName: shipment-service
+      containers:
+        - name: shipment-service
+          image: your-registry.example.com/shipment-service:REPLACE_ME
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: metrics
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: shipment-service-config
+            - secretRef:
+                name: shipment-service-secrets
+          env:
+            - name: APP_PROCESS_ROLE
+              value: "worker"
+          startupProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: metrics
+            periodSeconds: 5
+            failureThreshold: 18
+          # No readinessProbe gating traffic here on purpose, same reasoning
+          # as oms-main's own worker Deployment — there's no Service for
+          # this one to gate. Liveness alone protects against a wedged JVM.
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: metrics
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            # Worker load is consumer throughput / outbox batch processing,
+            # not request concurrency — start smaller than web and tune
+            # against real app.kafka.outbox.batch-size/poll-interval-ms numbers.
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              cpu: 750m
+              memory: 768Mi
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false

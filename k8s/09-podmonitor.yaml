@@ -1,0 +1,18 @@
+# Optional — only applies if you run Prometheus Operator. If you're using
+# plain Prometheus with annotation-based discovery instead, the
+# prometheus.io/scrape annotations already on both Deployments' pod
+# templates cover it. Same reasoning as oms-main's own k8s/09-podmonitor.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: shipment-service
+  labels:
+    app.kubernetes.io/name: shipment-service
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shipment-service
+  podMetricsEndpoints:
+    - port: metrics   # matches the "metrics" containerPort (8081) on both Deployments
+      path: /actuator/prometheus
+      interval: 30s
