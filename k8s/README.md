@@ -24,6 +24,7 @@ scaled by KEDA on Kafka consumer lag and outbox queue depth.
 | `07-scaledobject-worker.yaml` | KEDA: scales worker on Kafka consumer lag + outbox depth |
 | `08-pdb.yaml` | PodDisruptionBudgets for both roles |
 | `09-podmonitor.yaml` | Optional — Prometheus Operator scrape config (not in `kustomization.yaml` by default; see below) |
+| `10-grafana-dashboard.yaml` | Optional — this service's own Grafana dashboard ConfigMap (not in `kustomization.yaml` by default; see below) |
 | `12-serviceaccount.yaml` | Dedicated ServiceAccount, not currently bound to a Vault role (see below) |
 | `kustomization.yaml` | Ties it all together; `kustomize edit set image` to point at your build |
 
@@ -88,7 +89,7 @@ additional scrape target there rather than standing up a parallel stack:
 - **Local docker-compose**: already done — see `monitoring/prometheus/prometheus.yml`
   in oms-main, which has a `shipment-service` job pointed at
   `shipment-service:8081`.
-- **Grafana**: its own dashboard file —
+- **Grafana (local docker-compose)**: its own dashboard file —
   `monitoring/grafana/dashboards/shipment-service-overview.json` in
   oms-main, auto-loaded the same way every dashboard in that folder is (see
   oms-main's `monitoring/grafana/provisioning/dashboards/dashboards.yml`).
@@ -102,6 +103,16 @@ additional scrape target there rather than standing up a parallel stack:
   and filters its HTTP panels by `role="web"` — see that dashboard's own
   `description` field for why (this service, unlike product-service, has a
   real web/worker split).
+- **Grafana (Kubernetes)**: `10-grafana-dashboard.yaml` — the same JSON
+  above, wrapped in a ConfigMap with the `grafana_dashboard: '1'` label
+  kube-prometheus-stack's Grafana sidecar watches for, mirroring
+  product-service's own `k8s/07-grafana-dashboard.yaml` exactly (numbered
+  differently only because this repo's own files already run through `09`).
+  Commented out of `kustomization.yaml` by default, same reasoning as
+  `09-podmonitor.yaml` — depends on that sidecar chart being installed.
+  Generated from the same source JSON as the docker-compose copy above;
+  edit that file and re-copy here rather than hand-editing this ConfigMap,
+  so the two don't drift apart.
 
 ## Tuning before production use
 

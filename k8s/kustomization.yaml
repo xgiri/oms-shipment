@@ -17,6 +17,7 @@ resources:
   - 07-scaledobject-worker.yaml   # requires KEDA CRDs installed in-cluster
   - 08-pdb.yaml
   # - 09-podmonitor.yaml          # requires Prometheus Operator CRDs — uncomment if you run it
+  # - 10-grafana-dashboard.yaml   # requires kube-prometheus-stack's Grafana sidecar — uncomment if you run it
 
 # Convenience for CI: `kustomize edit set image shipment-service=your-registry/shipment-service:$GIT_SHA`
 # rewrites the image on both Deployments in one shot, same tag on both,
