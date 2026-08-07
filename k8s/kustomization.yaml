@@ -1,6 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+namespace: oms-core
+
 resources:
   - 00-configmap.yaml
   # 01-secret.example.yaml is intentionally NOT listed here — copy it, fill
