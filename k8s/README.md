@@ -72,15 +72,15 @@ kubectl apply -k .
 
   Never scales to zero, same reasoning as oms-main's own worker.
 
-## Metrics — shared dashboard, not a separate one
+## Metrics — shared Prometheus, dedicated dashboard
 
 Both Deployments expose `metrics` (8081) the same way oms-main's do —
 `/actuator/prometheus`, `/actuator/health/*`, scraped via
 `09-podmonitor.yaml` (Prometheus Operator) or the `prometheus.io/*` pod
 annotations (plain Prometheus), whichever matches your setup.
 
-**This service does not provision its own Prometheus/Grafana/Loki/Tempo —
-it's scraped into the same shared monitoring stack oms-main's own
+**This service does not provision its own Prometheus/Loki/Tempo — it's
+scraped into the same shared monitoring stack oms-main's own
 `k8s/README.md` sets up** (`kube-prometheus-stack` + `loki-stack`, see that
 document for the full Helm-based walkthrough). Add this service as an
 additional scrape target there rather than standing up a parallel stack:
@@ -88,11 +88,20 @@ additional scrape target there rather than standing up a parallel stack:
 - **Local docker-compose**: already done — see `monitoring/prometheus/prometheus.yml`
   in oms-main, which has a `shipment-service` job pointed at
   `shipment-service:8081`.
-- **Grafana**: the shared **OMS Overview** dashboard
-  (`monitoring/grafana/dashboards/oms-overview.json` in oms-main) now
-  includes shipment-service's own HTTP latency and outbox depth panels
-  alongside oms-main's — see that repo's dashboard for the actual panel
-  definitions rather than duplicating them here.
+- **Grafana**: its own dashboard file —
+  `monitoring/grafana/dashboards/shipment-service-overview.json` in
+  oms-main, auto-loaded the same way every dashboard in that folder is (see
+  oms-main's `monitoring/grafana/provisioning/dashboards/dashboards.yml`).
+  Deliberately a standalone file rather than a row bolted onto
+  `oms-overview.json` — matches the pattern `product-service-overview.json`
+  already established there: no shared-JSON grid-position surgery needed to
+  add or change a panel, and a self-contained file is the one that's ready
+  to travel with this repo later if that dashboard ever moves out of
+  oms-main, the same way this service itself already has. Unlike
+  product-service's dashboard, this one also has a Kafka consumer-lag panel
+  and filters its HTTP panels by `role="web"` — see that dashboard's own
+  `description` field for why (this service, unlike product-service, has a
+  real web/worker split).
 
 ## Tuning before production use
 

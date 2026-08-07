@@ -140,12 +140,16 @@ Two things worth knowing before treating it as done:
   in-cluster), so there's nothing superseded to keep around the way
   `oms-main`'s own (commented-out) `04-ingress.yaml` is.
 
-Metrics/dashboards are NOT provisioned separately — this service is scraped
-into `oms-main`'s existing shared Prometheus/Grafana stack (see
-`k8s/README.md`'s "Metrics — shared dashboard, not a separate one" section).
-The **OMS Overview** Grafana dashboard in `oms-main` now has a "Shipment
-Service" row (HTTP latency, outbox depth) alongside the original web/worker
-panels.
+Metrics are scraped into `oms-main`'s existing shared Prometheus instance —
+this service doesn't provision its own (see `k8s/README.md`'s "Metrics —
+shared Prometheus, dedicated dashboard" section). Dashboarding is its own
+file, not a row bolted onto `oms-main`'s: `shipment-service-overview.json`
+in `oms-main`'s `monitoring/grafana/dashboards/`, matching the pattern
+`product-service-overview.json` already established there rather than the
+row-in-the-shared-dashboard approach this service briefly used before. A
+standalone file needs no shared-JSON surgery to add or change, and it's
+ready to move if this dashboard ever travels with this repo instead of
+oms-main's — a row baked into `oms-overview.json` wasn't.
 
 ## Distributed tracing
 
