@@ -98,25 +98,4 @@ class OrderClientContractTest {
         // assertion that a 404 specifically does NOT get retried.
         wireMockServer.verify(1, getRequestedFor(urlEqualTo("/orders/" + ORDER_ID)));
     }
-
-    @Test
-    void getOrder_sendsTheAuthorizationHeaderItWasCalledWith() {
-        // AuthHeaderForwardingInterceptor's whole job — the token this
-        // service was called with must reach oms-main unchanged, since
-        // oms-main's own JWKS-based verification is what actually authorizes
-        // this call. This test builds its RestClient without going through
-        // OrderClientConfig (see OrderClientTestSupport), so it doesn't
-        // exercise the interceptor itself — that's a narrower, Spring-context
-        // gap worth closing separately; this only confirms the URI/method
-        // shape of the request WireMock actually received.
-        wireMockServer.stubFor(get(urlEqualTo("/orders/" + ORDER_ID))
-                .willReturn(aResponse()
-                        .withStatus(200)
-                        .withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\": " + ORDER_ID + "}")));
-
-        orderClient.getOrder(ORDER_ID);
-
-        wireMockServer.verify(getRequestedFor(urlEqualTo("/orders/" + ORDER_ID)));
-    }
 }

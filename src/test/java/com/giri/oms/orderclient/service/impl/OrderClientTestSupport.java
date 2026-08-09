@@ -1,5 +1,6 @@
 package com.giri.oms.orderclient.service.impl;
 
+import com.giri.oms.orderclient.config.OrderClientConfig;
 import com.giri.oms.orderclient.exception.OrderNotFoundException;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
@@ -46,6 +47,34 @@ final class OrderClientTestSupport {
         // 300ms/800ms match application.properties' own defaults — the right
         // choice for any test that isn't specifically exercising a timeout.
         return buildClient(baseUrl, Duration.ofMillis(300), Duration.ofMillis(800));
+    }
+
+    /**
+     * Same idea as {@link #buildClient}, but the RestClient comes from
+     * OrderClientConfig's real {@code orderServiceRestClient} bean method —
+     * called directly, not through a Spring context — instead of being
+     * hand-built here. That's the one difference that matters: this is the
+     * only place in this test suite where {@link
+     * com.giri.oms.orderclient.config.AuthHeaderForwardingInterceptor} is
+     * actually attached the way production does it, via
+     * {@code .requestInterceptor(new AuthHeaderForwardingInterceptor())} in
+     * that method — every other test in this suite builds its RestClient
+     * without going through OrderClientConfig at all, so the interceptor is
+     * simply never in the pipeline for them (see
+     * OrderClientAuthForwardingTest, the one test that actually needs this).
+     * <p>
+     * Passes {@code RestClient.builder()} (the static factory) as
+     * OrderClientConfig's {@code RestClient.Builder} parameter, not a
+     * Spring-Boot-autoconfigured one — so this still doesn't exercise the
+     * Tempo-trace-continuity behavior that method's own Javadoc describes
+     * (that needs the real autoconfigured bean, which needs a Spring
+     * context). It exercises everything else that method does, in
+     * particular the interceptor registration this exists to test.
+     */
+    static OrderClientImpl buildClientViaRealConfig(String baseUrl) {
+        RestClient restClient = new OrderClientConfig()
+                .orderServiceRestClient(RestClient.builder(), baseUrl, 300, 800);
+        return new OrderClientImpl(restClient, buildCircuitBreakerRegistry(), buildRetryRegistry());
     }
 
     /**
