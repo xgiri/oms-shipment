@@ -99,4 +99,20 @@ class ShipmentRepositoryTest extends AbstractIntegrationTest {
 
         assertThat(results.getTotalElements()).isEqualTo(3);
     }
+
+    @Test
+    void customerId_isNullByDefault_andPersistsCorrectlyWhenSet() {
+        // Exercises the real V3__add_customer_id_to_shipments.sql migration
+        // against real Postgres — none of the mocked service/controller
+        // tests can verify the column actually exists with the right
+        // nullability/type.
+        Shipment saved = shipmentRepository.save(shipment(999L, ShippingCarrier.DHL, ShipmentStatus.PENDING));
+        assertThat(saved.getCustomerId()).isNull();
+
+        saved.setCustomerId(42L);
+        Shipment updated = shipmentRepository.save(saved);
+
+        Shipment reloaded = shipmentRepository.findById(updated.getId()).orElseThrow();
+        assertThat(reloaded.getCustomerId()).isEqualTo(42L);
+    }
 }

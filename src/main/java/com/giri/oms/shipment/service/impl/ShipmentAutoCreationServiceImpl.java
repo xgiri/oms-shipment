@@ -67,6 +67,7 @@ public class ShipmentAutoCreationServiceImpl implements ShipmentAutoCreationServ
 
         Shipment shipment = new Shipment();
         shipment.setOrderId(orderId);
+        shipment.setCustomerId(event.customerId());
         shipment.setCarrier(defaultCarrier);
         shipment.setStatus(ShipmentStatus.PENDING);
 
@@ -80,7 +81,7 @@ public class ShipmentAutoCreationServiceImpl implements ShipmentAutoCreationServ
     private void enqueueShipmentCreatedEvent(Shipment shipment) {
         UUID eventId = UUID.randomUUID();
         var shipmentCreatedEvent = shipmentEventFactory.created(
-                shipment.getId(), shipment.getOrderId(), shipment.getCarrier(), eventId);
+                shipment.getId(), shipment.getOrderId(), shipment.getCustomerId(), shipment.getCarrier(), eventId);
         outboxService.enqueue(
                 eventId,
                 shipmentEventFactory.aggregateType(),

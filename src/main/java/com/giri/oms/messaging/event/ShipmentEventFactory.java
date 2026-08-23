@@ -28,25 +28,25 @@ public class ShipmentEventFactory {
         this.clock = clock;
     }
 
-    public ShipmentCreatedEvent created(Long shipmentId, Long orderId, ShippingCarrier carrier, UUID eventId) {
-        return new ShipmentCreatedEvent(eventId, shipmentId, orderId, carrier, LocalDateTime.now(clock));
+    public ShipmentCreatedEvent created(Long shipmentId, Long orderId, Long customerId, ShippingCarrier carrier, UUID eventId) {
+        return new ShipmentCreatedEvent(eventId, shipmentId, orderId, customerId, carrier, LocalDateTime.now(clock));
     }
 
     public ShipmentShippedEvent shipped(
-            Long shipmentId, Long orderId, String trackingNumber, LocalDateTime shippedAt, UUID eventId) {
-        return new ShipmentShippedEvent(eventId, shipmentId, orderId, trackingNumber, shippedAt, LocalDateTime.now(clock));
+            Long shipmentId, Long orderId, Long customerId, String trackingNumber, LocalDateTime shippedAt, UUID eventId) {
+        return new ShipmentShippedEvent(eventId, shipmentId, orderId, customerId, trackingNumber, shippedAt, LocalDateTime.now(clock));
     }
 
-    public ShipmentInTransitEvent inTransit(Long shipmentId, Long orderId, UUID eventId) {
-        return new ShipmentInTransitEvent(eventId, shipmentId, orderId, LocalDateTime.now(clock));
+    public ShipmentInTransitEvent inTransit(Long shipmentId, Long orderId, Long customerId, UUID eventId) {
+        return new ShipmentInTransitEvent(eventId, shipmentId, orderId, customerId, LocalDateTime.now(clock));
     }
 
-    public ShipmentDeliveredEvent delivered(Long shipmentId, Long orderId, LocalDateTime deliveredAt, UUID eventId) {
-        return new ShipmentDeliveredEvent(eventId, shipmentId, orderId, deliveredAt, LocalDateTime.now(clock));
+    public ShipmentDeliveredEvent delivered(Long shipmentId, Long orderId, Long customerId, LocalDateTime deliveredAt, UUID eventId) {
+        return new ShipmentDeliveredEvent(eventId, shipmentId, orderId, customerId, deliveredAt, LocalDateTime.now(clock));
     }
 
-    public ShipmentReturnedEvent returned(Long shipmentId, Long orderId, UUID eventId) {
-        return new ShipmentReturnedEvent(eventId, shipmentId, orderId, LocalDateTime.now(clock));
+    public ShipmentReturnedEvent returned(Long shipmentId, Long orderId, Long customerId, UUID eventId) {
+        return new ShipmentReturnedEvent(eventId, shipmentId, orderId, customerId, LocalDateTime.now(clock));
     }
 
     public String aggregateType() {

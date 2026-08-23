@@ -34,6 +34,22 @@ public class Shipment extends BaseEntity {
     @Column(name = "order_id", nullable = false)
     private Long orderId;
 
+    // Added via V3 — closes the same "customerId gap" notification-service's
+    // own plan-status doc flags: this service's outbound Shipment*Event
+    // types were orderId-only, forcing any consumer that needs to know WHO
+    // to notify (notification-service's ShipmentNotificationConsumer) into
+    // an extra synchronous OrderClient hop per event. Nullable rather than
+    // NOT NULL — a fresh ALTER TABLE on an already-populated table with no
+    // backfill job (see V3's own comment): every shipment created from this
+    // migration forward gets it populated (via OrderConfirmedEvent for the
+    // auto-creation path, OrderClientResponse for the manual REST path —
+    // see ShipmentAutoCreationServiceImpl/ShipmentServiceImpl), but any
+    // shipment that already existed before this migration keeps a null
+    // value forever unless someone runs a one-off backfill against
+    // customer-service/oms-main.
+    @Column(name = "customer_id")
+    private Long customerId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private ShippingCarrier carrier;

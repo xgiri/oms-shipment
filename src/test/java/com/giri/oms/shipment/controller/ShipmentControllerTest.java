@@ -66,7 +66,7 @@ class ShipmentControllerTest {
     @BeforeEach
     void setUp() {
         shipmentResponse = new ShipmentResponse(
-                1L, 1L, ShippingCarrier.UPS, ShipmentStatus.PENDING, null, null, null,
+                1L, 1L, 7L, ShippingCarrier.UPS, ShipmentStatus.PENDING, null, null, null,
                 LocalDateTime.now(), LocalDateTime.now());
 
         validRequest = new ShipmentRequest(1L, ShippingCarrier.UPS);
@@ -168,7 +168,7 @@ class ShipmentControllerTest {
         void returns200_whenTransitionIsValid() throws Exception {
             ShipmentStatusUpdateRequest request = new ShipmentStatusUpdateRequest(ShipmentStatus.SHIPPED, "1Z999AA10123456784");
             ShipmentResponse shippedResponse = new ShipmentResponse(
-                    1L, 1L, ShippingCarrier.UPS, ShipmentStatus.SHIPPED, "1Z999AA10123456784",
+                    1L, 1L, 7L, ShippingCarrier.UPS, ShipmentStatus.SHIPPED, "1Z999AA10123456784",
                     LocalDateTime.now(), null, LocalDateTime.now(), LocalDateTime.now());
             when(shipmentService.updateShipmentStatus(eq(1L), eq(ShipmentStatus.SHIPPED), eq("1Z999AA10123456784")))
                     .thenReturn(shippedResponse);

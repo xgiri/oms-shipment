@@ -65,6 +65,7 @@ class ShipmentAutoCreationServiceImplTest {
     private ShipmentAutoCreationServiceImpl shipmentAutoCreationService;
 
     private static final Long ORDER_ID = 1L;
+    private static final Long CUSTOMER_ID = 7L;
     private static final ShippingCarrier DEFAULT_CARRIER = ShippingCarrier.OTHER;
 
     private OrderConfirmedEvent event;
@@ -73,7 +74,7 @@ class ShipmentAutoCreationServiceImplTest {
     void setUp() {
         ReflectionTestUtils.setField(shipmentAutoCreationService, "defaultCarrier", DEFAULT_CARRIER);
 
-        event = new OrderConfirmedEvent(UUID.randomUUID(), ORDER_ID, LocalDateTime.now());
+        event = new OrderConfirmedEvent(UUID.randomUUID(), ORDER_ID, CUSTOMER_ID, LocalDateTime.now());
     }
 
     @Test
@@ -84,8 +85,8 @@ class ShipmentAutoCreationServiceImplTest {
             saved.setId(99L);
             return saved;
         });
-        when(shipmentEventFactory.created(anyLong(), any(), any(), any()))
-                .thenReturn(new ShipmentCreatedEvent(UUID.randomUUID(), 99L, ORDER_ID, DEFAULT_CARRIER, LocalDateTime.now()));
+        when(shipmentEventFactory.created(anyLong(), any(), any(), any(), any()))
+                .thenReturn(new ShipmentCreatedEvent(UUID.randomUUID(), 99L, ORDER_ID, CUSTOMER_ID, DEFAULT_CARRIER, LocalDateTime.now()));
         when(shipmentEventFactory.aggregateType()).thenReturn("Shipment");
         when(shipmentEventFactory.aggregateId(any())).thenReturn("99");
         when(shipmentEventFactory.topic()).thenReturn("oms.shipment.events");
@@ -96,6 +97,7 @@ class ShipmentAutoCreationServiceImplTest {
         ArgumentCaptor<Shipment> savedShipment = ArgumentCaptor.forClass(Shipment.class);
         verify(shipmentRepository).save(savedShipment.capture());
         assertThat(savedShipment.getValue().getOrderId()).isEqualTo(ORDER_ID);
+        assertThat(savedShipment.getValue().getCustomerId()).isEqualTo(CUSTOMER_ID);
         assertThat(savedShipment.getValue().getCarrier()).isEqualTo(DEFAULT_CARRIER);
         assertThat(savedShipment.getValue().getStatus()).isEqualTo(ShipmentStatus.PENDING);
 

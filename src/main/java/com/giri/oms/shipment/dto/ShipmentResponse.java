@@ -23,6 +23,10 @@ public class ShipmentResponse {
     @Schema(description = "ID of the order this shipment is for", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
     private Long orderId;
 
+    @Schema(description = "ID of the customer this shipment is for — null for shipments created before "
+            + "customer_id was added (V3), never backfilled", example = "1", requiredMode = Schema.RequiredMode.REQUIRED, nullable = true)
+    private Long customerId;
+
     @Schema(description = "Carrier delivering this shipment", example = "UPS", requiredMode = Schema.RequiredMode.REQUIRED)
     private ShippingCarrier carrier;
 

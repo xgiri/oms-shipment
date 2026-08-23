@@ -5,6 +5,7 @@ import com.giri.oms.common.exception.InvalidSortFieldException;
 import com.giri.oms.messaging.event.ShipmentEventFactory;
 import com.giri.oms.messaging.event.EventType;
 import com.giri.oms.messaging.outbox.OutboxService;
+import com.giri.oms.orderclient.dto.OrderClientResponse;
 import com.giri.oms.orderclient.service.OrderClient;
 import com.giri.oms.shipment.constants.ShipmentConstants;
 import com.giri.oms.shipment.dto.ShipmentRequest;
@@ -73,15 +74,20 @@ public class ShipmentServiceImpl implements ShipmentService {
     public ShipmentResponse createShipment(ShipmentRequest request) {
         log.debug("Creating shipment for order id: {}", request.getOrderId());
 
-        // Existence-only check — OrderClient.getOrder throws OrderNotFoundException
-        // itself if the order doesn't exist (translated from oms-main's 404 — see
-        // OrderClientImpl), same role OrderService.getOrderById played pre-extraction.
-        // ShipmentAutoCreationServiceImpl (the event-triggered path) does NOT make
-        // this call at all — see that class's javadoc for why.
-        orderClient.getOrder(request.getOrderId());
+        // Existence check AND customerId resolution — OrderClient.getOrder throws
+        // OrderNotFoundException itself if the order doesn't exist (translated
+        // from oms-main's 404 — see OrderClientImpl), same role OrderService.getOrderById
+        // played pre-extraction. Now also the source of Shipment#customerId for
+        // this (manual REST) creation path — see OrderClientResponse's own
+        // Javadoc for why that field was added. ShipmentAutoCreationServiceImpl
+        // (the event-triggered path) does NOT make this call at all — see that
+        // class's javadoc for why; it gets customerId from OrderConfirmedEvent
+        // instead.
+        OrderClientResponse order = orderClient.getOrder(request.getOrderId());
 
         Shipment shipment = new Shipment();
         shipment.setOrderId(request.getOrderId());
+        shipment.setCustomerId(order.customerId());
         shipment.setCarrier(request.getCarrier());
         shipment.setStatus(ShipmentStatus.PENDING);
 
@@ -225,7 +231,7 @@ public class ShipmentServiceImpl implements ShipmentService {
 
     private void enqueueShipmentCreatedEvent(Shipment shipment) {
         UUID eventId = UUID.randomUUID();
-        var event = shipmentEventFactory.created(shipment.getId(), shipment.getOrderId(), shipment.getCarrier(), eventId);
+        var event = shipmentEventFactory.created(shipment.getId(), shipment.getOrderId(), shipment.getCustomerId(), shipment.getCarrier(), eventId);
         outboxService.enqueue(
                 eventId,
                 shipmentEventFactory.aggregateType(),
@@ -249,7 +255,8 @@ public class ShipmentServiceImpl implements ShipmentService {
         switch (newStatus) {
             case SHIPPED -> {
                 var event = shipmentEventFactory.shipped(
-                        shipment.getId(), shipment.getOrderId(), shipment.getTrackingNumber(), shipment.getShippedAt(), eventId);
+                        shipment.getId(), shipment.getOrderId(), shipment.getCustomerId(),
+                        shipment.getTrackingNumber(), shipment.getShippedAt(), eventId);
                 outboxService.enqueue(
                         eventId,
                         shipmentEventFactory.aggregateType(),
@@ -260,7 +267,7 @@ public class ShipmentServiceImpl implements ShipmentService {
                         event);
             }
             case IN_TRANSIT -> {
-                var event = shipmentEventFactory.inTransit(shipment.getId(), shipment.getOrderId(), eventId);
+                var event = shipmentEventFactory.inTransit(shipment.getId(), shipment.getOrderId(), shipment.getCustomerId(), eventId);
                 outboxService.enqueue(
                         eventId,
                         shipmentEventFactory.aggregateType(),
@@ -272,7 +279,7 @@ public class ShipmentServiceImpl implements ShipmentService {
             }
             case DELIVERED -> {
                 var event = shipmentEventFactory.delivered(
-                        shipment.getId(), shipment.getOrderId(), shipment.getDeliveredAt(), eventId);
+                        shipment.getId(), shipment.getOrderId(), shipment.getCustomerId(), shipment.getDeliveredAt(), eventId);
                 outboxService.enqueue(
                         eventId,
                         shipmentEventFactory.aggregateType(),
@@ -283,7 +290,7 @@ public class ShipmentServiceImpl implements ShipmentService {
                         event);
             }
             case RETURNED -> {
-                var event = shipmentEventFactory.returned(shipment.getId(), shipment.getOrderId(), eventId);
+                var event = shipmentEventFactory.returned(shipment.getId(), shipment.getOrderId(), shipment.getCustomerId(), eventId);
                 outboxService.enqueue(
                         eventId,
                         shipmentEventFactory.aggregateType(),

@@ -8,11 +8,16 @@ import java.util.UUID;
  * ShipmentServiceImpl.updateShipmentStatus). No dedicated "returned at"
  * column on the Shipment entity — same reasoning as ShipmentInTransitEvent's
  * javadoc; occurredAt is this transition's only timestamp for now.
+ * <p>
+ * {@code customerId} added alongside the other 4 Shipment lifecycle events —
+ * see ShipmentShippedEvent's own Javadoc for the shared "customerId gap"
+ * reasoning.
  */
 public record ShipmentReturnedEvent(
         UUID eventId,
         Long shipmentId,
         Long orderId,
+        Long customerId,
         LocalDateTime occurredAt
 ) {
 }

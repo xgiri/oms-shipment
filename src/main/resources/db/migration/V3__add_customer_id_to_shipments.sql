@@ -1,0 +1,14 @@
+-- Closes the "customerId gap" flagged repeatedly in notification-service's
+-- own plan-status doc: this service's outbound Shipment*Event types
+-- (ShipmentShipped/Delivered/Returned, plus Created/InTransit for
+-- consistency) were orderId-only, forcing notification-service's
+-- ShipmentNotificationConsumer into a synchronous OrderClient round trip
+-- per event just to find out who to notify. Same fix shape as
+-- customer-service's own V4 (push_token) and oms-main's own addition of
+-- customerId to OrderConfirmedEvent/PaymentConfirmedEvent/etc. — additive,
+-- no schemaVersion bump, per oms-main's own event-schema-versioning policy.
+--
+-- Nullable, not backfilled — see Shipment.java's own comment on why. Every
+-- shipment created from this migration forward gets it populated; any
+-- shipment that already existed keeps null unless backfilled separately.
+ALTER TABLE shipments ADD COLUMN customer_id BIGINT;

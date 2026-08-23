@@ -78,6 +78,37 @@ Auth is JWT bearer-token verification only (no issuing) — see
   worker-only (`worker`) instances, or both in one process (the default,
   when the property is unset).
 
+## customerId on Shipment and its outbound events
+
+`Shipment` gained a `customer_id` column
+(`V3__add_customer_id_to_shipments.sql`), now carried on all five
+`Shipment*Event` records (`Created`/`Shipped`/`InTransit`/`Delivered`/
+`Returned`) and exposed on `ShipmentResponse`. This closes the "customerId
+gap" flagged repeatedly in notification-service's own plan-status doc:
+before this, every `Shipment*Event` was `orderId`-only, forcing
+notification-service's `ShipmentNotificationConsumer` into a synchronous
+`OrderClient` round trip per event just to resolve who to notify.
+
+Populated two ways, matching this service's two shipment-creation paths:
+
+- **Auto-creation** (`ShipmentAutoCreationServiceImpl`, triggered by
+  `OrderConfirmedEvent`) — reads `customerId` directly off that event.
+  oms-main added it there (additive, no `schemaVersion` bump — see
+  `OrderConfirmedEvent`'s own Javadoc) specifically to make this possible.
+- **Manual REST creation** (`ShipmentServiceImpl.createShipment`) — reads
+  it off `OrderClientResponse`, the same `OrderClient.getOrder(...)` call
+  this path already makes to validate the order exists. `ShipmentRequest`
+  itself does NOT carry `customerId` — an API caller creating a shipment
+  manually shouldn't need to already know and supply it when it's fully
+  derivable from the order.
+
+`customer_id` is nullable and **not backfilled** — every shipment created
+from this migration forward gets it populated, but any shipment that
+already existed keeps a `null` value unless someone runs a one-off backfill
+against oms-main/customer-service. A consumer relying on this field should
+treat `null` the same way it already treats an absent phone/push-token: no
+data on file, not an error.
+
 ## Security
 
 JWT *verification* only — no signing/issuing here (`spring-boot-starter-oauth2-resource-server`).

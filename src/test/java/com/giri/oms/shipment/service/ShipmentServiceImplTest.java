@@ -93,6 +93,7 @@ class ShipmentServiceImplTest {
 
     private static final Long SHIPMENT_ID = 1L;
     private static final Long ORDER_ID = 100L;
+    private static final Long CUSTOMER_ID = 7L;
     private static final Instant FIXED_INSTANT = Instant.parse("2026-07-15T12:00:00Z");
 
     private Shipment shipment;
@@ -116,11 +117,12 @@ class ShipmentServiceImplTest {
         shipment = new Shipment();
         shipment.setId(SHIPMENT_ID);
         shipment.setOrderId(ORDER_ID);
+        shipment.setCustomerId(CUSTOMER_ID);
         shipment.setCarrier(ShippingCarrier.UPS);
         shipment.setStatus(ShipmentStatus.PENDING);
 
         shipmentResponse = new ShipmentResponse(
-                SHIPMENT_ID, ORDER_ID, ShippingCarrier.UPS, ShipmentStatus.PENDING,
+                SHIPMENT_ID, ORDER_ID, CUSTOMER_ID, ShippingCarrier.UPS, ShipmentStatus.PENDING,
                 null, null, null, LocalDateTime.now(clock), LocalDateTime.now(clock));
     }
 
@@ -130,11 +132,11 @@ class ShipmentServiceImplTest {
         @Test
         void savesAndReturnsMappedResponse_whenOrderExists() {
             ShipmentRequest request = new ShipmentRequest(ORDER_ID, ShippingCarrier.UPS);
-            when(orderClient.getOrder(ORDER_ID)).thenReturn(new OrderClientResponse(ORDER_ID));
+            when(orderClient.getOrder(ORDER_ID)).thenReturn(new OrderClientResponse(ORDER_ID, CUSTOMER_ID));
             when(shipmentRepository.save(any(Shipment.class))).thenReturn(shipment);
             when(shipmentMapper.mapToShipmentResponse(shipment)).thenReturn(shipmentResponse);
-            when(shipmentEventFactory.created(any(), any(), any(), any()))
-                    .thenReturn(new ShipmentCreatedEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, ShippingCarrier.UPS, LocalDateTime.now(clock)));
+            when(shipmentEventFactory.created(any(), any(), any(), any(), any()))
+                    .thenReturn(new ShipmentCreatedEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, CUSTOMER_ID, ShippingCarrier.UPS, LocalDateTime.now(clock)));
             when(shipmentEventFactory.aggregateType()).thenReturn("Shipment");
             when(shipmentEventFactory.aggregateId(any())).thenReturn(SHIPMENT_ID.toString());
             when(shipmentEventFactory.topic()).thenReturn("oms.shipment.events");
@@ -262,8 +264,8 @@ class ShipmentServiceImplTest {
             shipment.setStatus(ShipmentStatus.PENDING);
             when(shipmentRepository.findById(SHIPMENT_ID)).thenReturn(Optional.of(shipment));
             when(shipmentRepository.save(any(Shipment.class))).thenAnswer(invocation -> invocation.getArgument(0));
-            when(shipmentEventFactory.shipped(any(), any(), any(), any(), any()))
-                    .thenReturn(new ShipmentShippedEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, "1Z999", LocalDateTime.now(clock), LocalDateTime.now(clock)));
+            when(shipmentEventFactory.shipped(any(), any(), any(), any(), any(), any()))
+                    .thenReturn(new ShipmentShippedEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, CUSTOMER_ID, "1Z999", LocalDateTime.now(clock), LocalDateTime.now(clock)));
             when(shipmentEventFactory.aggregateType()).thenReturn("Shipment");
             when(shipmentEventFactory.aggregateId(any())).thenReturn(SHIPMENT_ID.toString());
             when(shipmentEventFactory.topic()).thenReturn("oms.shipment.events");
@@ -287,8 +289,8 @@ class ShipmentServiceImplTest {
             shipment.setShippedAt(originalShippedAt);
             when(shipmentRepository.findById(SHIPMENT_ID)).thenReturn(Optional.of(shipment));
             when(shipmentRepository.save(any(Shipment.class))).thenAnswer(invocation -> invocation.getArgument(0));
-            when(shipmentEventFactory.inTransit(any(), any(), any()))
-                    .thenReturn(new ShipmentInTransitEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, LocalDateTime.now(clock)));
+            when(shipmentEventFactory.inTransit(any(), any(), any(), any()))
+                    .thenReturn(new ShipmentInTransitEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, CUSTOMER_ID, LocalDateTime.now(clock)));
 
             shipmentService.updateShipmentStatus(SHIPMENT_ID, ShipmentStatus.IN_TRANSIT, null);
 
@@ -307,8 +309,8 @@ class ShipmentServiceImplTest {
             shipment.setShippedAt(LocalDateTime.now(clock).minusDays(2));
             when(shipmentRepository.findById(SHIPMENT_ID)).thenReturn(Optional.of(shipment));
             when(shipmentRepository.save(any(Shipment.class))).thenAnswer(invocation -> invocation.getArgument(0));
-            when(shipmentEventFactory.delivered(any(), any(), any(), any()))
-                    .thenReturn(new ShipmentDeliveredEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, LocalDateTime.now(clock), LocalDateTime.now(clock)));
+            when(shipmentEventFactory.delivered(any(), any(), any(), any(), any()))
+                    .thenReturn(new ShipmentDeliveredEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, CUSTOMER_ID, LocalDateTime.now(clock), LocalDateTime.now(clock)));
 
             shipmentService.updateShipmentStatus(SHIPMENT_ID, ShipmentStatus.DELIVERED, null);
 
@@ -324,8 +326,8 @@ class ShipmentServiceImplTest {
             shipment.setStatus(ShipmentStatus.SHIPPED);
             when(shipmentRepository.findById(SHIPMENT_ID)).thenReturn(Optional.of(shipment));
             when(shipmentRepository.save(any(Shipment.class))).thenAnswer(invocation -> invocation.getArgument(0));
-            when(shipmentEventFactory.returned(any(), any(), any()))
-                    .thenReturn(new ShipmentReturnedEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, LocalDateTime.now(clock)));
+            when(shipmentEventFactory.returned(any(), any(), any(), any()))
+                    .thenReturn(new ShipmentReturnedEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, CUSTOMER_ID, LocalDateTime.now(clock)));
 
             shipmentService.updateShipmentStatus(SHIPMENT_ID, ShipmentStatus.RETURNED, null);
 
@@ -341,8 +343,8 @@ class ShipmentServiceImplTest {
             shipment.setStatus(ShipmentStatus.IN_TRANSIT);
             when(shipmentRepository.findById(SHIPMENT_ID)).thenReturn(Optional.of(shipment));
             when(shipmentRepository.save(any(Shipment.class))).thenAnswer(invocation -> invocation.getArgument(0));
-            when(shipmentEventFactory.returned(any(), any(), any()))
-                    .thenReturn(new ShipmentReturnedEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, LocalDateTime.now(clock)));
+            when(shipmentEventFactory.returned(any(), any(), any(), any()))
+                    .thenReturn(new ShipmentReturnedEvent(UUID.randomUUID(), SHIPMENT_ID, ORDER_ID, CUSTOMER_ID, LocalDateTime.now(clock)));
 
             shipmentService.updateShipmentStatus(SHIPMENT_ID, ShipmentStatus.RETURNED, null);
 
