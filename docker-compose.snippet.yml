@@ -11,6 +11,8 @@
 
   shipment-db:
     image: postgres:16-alpine
+    container_name: oms-shipment-db
+    restart: unless-stopped
     environment:
       POSTGRES_DB: shipment_service
       POSTGRES_USER: ${SHIPMENT_DB_USERNAME:-postgres}
@@ -26,16 +28,33 @@
       retries: 5
 
   shipment-service:
+    image: shipment-service:${SHIPMENT_SERVICE_VERSION:-local}
     build:
       context: . # relative to wherever this snippet actually lives once folded in — adjust the path to shipment-service's own repo checkout
+      dockerfile: Dockerfile
       args:
         GIT_SHA: ${GIT_SHA:-unknown}
-        APP_VERSION: ${APP_VERSION:-unknown}
+        APP_VERSION: ${SHIPMENT_SERVICE_VERSION:-local}
+    container_name: oms-shipment-service
+    restart: unless-stopped
     depends_on:
       shipment-db:
         condition: service_healthy
+      # service_healthy, not service_started — matches
+      # product-service's/customer-service's own Kafka dependency, not the
+      # weaker check this snippet had before (caught and fixed only after
+      # it had already propagated into oms-main's own folded-in copy).
       kafka: # oms-main's existing kafka service
-        condition: service_started
+        condition: service_healthy
+      # shipment-service verifies JWTs against app's JWKS endpoint AND
+      # calls app's order endpoint directly (OrderClient, used by
+      # ShipmentServiceImpl.createShipment to validate the order exists) —
+      # needs app up, not just started. Missing from this snippet's
+      # earlier draft; no cycle risk adding it, same as
+      # product-service/customer-service depending on it for the JWKS
+      # half of this same reason.
+      app: # oms-main's existing app service
+        condition: service_healthy
     environment:
       DB_HOST: shipment-db
       DB_PORT: 5432
@@ -44,6 +63,14 @@
       DB_PASSWORD: ${SHIPMENT_DB_PASSWORD:-postgres}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092 # oms-main's INTERNAL listener — see product-service's/customer-service's own notes on why not 29092
       AUTH_SERVICE_JWKS_URI: http://app:8080/.well-known/jwks.json # oms-main's own service name inside the compose network — adjust if it differs
+      # Was missing from this snippet entirely — shipment-service's own
+      # app.orderclient.base-url property (see its application.properties)
+      # defaults to http://localhost:8080/api/v1 when this env var is
+      # unset, which inside this container resolves to shipment-service
+      # ITSELF, not oms-main. Every `createShipment` call would fail
+      # trying to reach an order endpoint on itself. Container-internal
+      # port (8080), not the host-published one (8084).
+      ORDER_SERVICE_BASE_URL: http://app:8080/api/v1
       OTLP_TRACING_ENDPOINT: http://tempo:4318/v1/traces # oms-main's existing tempo service
     ports:
       - "8084:8080"
